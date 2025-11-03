@@ -1,0 +1,343 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  INSTRUCTOR
+  STUDENT
+}
+
+enum PostStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AssetType {
+  VIDEO
+  AUDIO
+  PDF
+  LINK
+  OTHER
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  PENDING
+  COMPLETED
+  CANCELED
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  PAYMENT_FAILED
+  REFUNDED
+  CANCELED
+}
+
+enum NotificationStatus {
+  UNREAD
+  READ
+}
+
+enum CourseLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum PriceMode {
+  ONE_TIME
+  RECURRING
+}
+
+model User {
+  id            String           @id @default(cuid())
+  email         String?          @unique
+  emailVerified DateTime?
+  name          String?
+  image         String?
+  passwordHash  String?
+  role          Role             @default(STUDENT)
+  accounts      Account[]
+  sessions      Session[]
+  posts         Post[]
+  comments      Comment[]
+  enrollments   Enrollment[]
+  orders        Order[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+  coursesCreated Course[]     @relation("CourseCreatedBy")
+  coursesUpdated Course[]     @relation("CourseUpdatedBy")
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Post {
+  id            String      @id @default(cuid())
+  title         String
+  slug          String      @unique
+  excerpt       String?
+  content       String
+  coverImageUrl String?
+  status        PostStatus  @default(DRAFT)
+  authorId      String?
+  author        User?       @relation(fields: [authorId], references: [id])
+  tags          PostTag[]
+  comments      Comment[]
+  publishedAt   DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+}
+
+model Tag {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  slug      String    @unique
+  posts     PostTag[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model PostTag {
+  postId String
+  tagId  String
+  post   Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  tag    Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([postId, tagId])
+}
+
+model Comment {
+  id        String     @id @default(cuid())
+  content   String
+  postId    String
+  authorId  String?
+  parentId  String?
+  isApproved Boolean   @default(false)
+  post      Post       @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author    User?      @relation(fields: [authorId], references: [id])
+  parent    Comment?   @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   Comment[]  @relation("CommentReplies")
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model Course {
+  id            String         @id @default(cuid())
+  title         String
+  slug          String         @unique
+  summary       String?
+  description   String?
+  thumbnailUrl  String?
+  level         CourseLevel    @default(BEGINNER)
+  isPublished   Boolean        @default(false)
+  publishedAt   DateTime?
+  createdById   String?
+  updatedById   String?
+  createdBy     User?          @relation("CourseCreatedBy", fields: [createdById], references: [id])
+  updatedBy     User?          @relation("CourseUpdatedBy", fields: [updatedById], references: [id])
+  modules       Module[]
+  enrollments   Enrollment[]
+  price         ProductPrice?
+  orderItems    OrderItem[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model Module {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  order       Int
+  courseId    String
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons     Lesson[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([courseId, order])
+}
+
+model Lesson {
+  id          String        @id @default(cuid())
+  title       String
+  slug        String
+  description String?
+  content     String?
+  duration    Int?
+  order       Int
+  isPreview   Boolean       @default(false)
+  moduleId    String
+  module      Module        @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  assets      Asset[]
+  progress    LessonProgress[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@unique([moduleId, order])
+  @@unique([moduleId, slug])
+}
+
+model Asset {
+  id        String    @id @default(cuid())
+  title     String?
+  url       String
+  type      AssetType
+  lessonId  String
+  lesson    Lesson    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Enrollment {
+  id          String           @id @default(cuid())
+  userId      String
+  courseId    String
+  orderId     String?
+  status      EnrollmentStatus @default(ACTIVE)
+  startedAt   DateTime         @default(now())
+  completedAt DateTime?
+  expiresAt   DateTime?
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course      Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  order       Order?           @relation(fields: [orderId], references: [id])
+  progress    LessonProgress[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@unique([userId, courseId])
+}
+
+model LessonProgress {
+  id            String      @id @default(cuid())
+  lessonId      String
+  enrollmentId  String
+  percentage    Float       @default(0)
+  lastViewedAt  DateTime?
+  completedAt   DateTime?
+  lesson        Lesson      @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  enrollment    Enrollment  @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  @@unique([lessonId, enrollmentId])
+}
+
+model ProductPrice {
+  id               String      @id @default(cuid())
+  stripePriceId    String      @unique
+  stripeProductId  String
+  amount           Int
+  currency         String      @default("usd")
+  mode             PriceMode   @default(ONE_TIME)
+  interval         String?
+  courseId         String?      @unique
+  course           Course?     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  orderItems       OrderItem[]
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+}
+
+model Order {
+  id                   String        @id @default(cuid())
+  userId               String
+  totalAmount          Int
+  currency             String        @default("usd")
+  status               OrderStatus   @default(PENDING)
+  stripePaymentIntentId String?      @unique
+  stripeCustomerId     String?
+  user                 User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items                OrderItem[]
+  enrollments          Enrollment[]
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+}
+
+model OrderItem {
+  id        String        @id @default(cuid())
+  orderId   String
+  courseId  String
+  priceId   String?
+  amount    Int
+  order     Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  course    Course        @relation(fields: [courseId], references: [id])
+  price     ProductPrice? @relation(fields: [priceId], references: [id])
+  createdAt DateTime      @default(now())
+}
+
+model StripeEventLog {
+  id        String   @id @default(cuid())
+  eventId   String   @unique
+  type      String
+  payload   Json
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id        String  @id @default(cuid())
+  actorId   String?
+  action    String
+  entity    String?
+  entityId  String?
+  metadata  Json?
+  actor     User?   @relation(fields: [actorId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        String             @id @default(cuid())
+  userId    String
+  title     String
+  body      String?
+  status    NotificationStatus @default(UNREAD)
+  readAt    DateTime?
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime           @default(now())
+}
